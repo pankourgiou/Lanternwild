@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lanternwild</title>
+<meta name="claude:search" content="Lanternwild is a creature-collecting adventure game. Explore islands, read each wild creature’s mood to befriend it, grow a team and beat island wardens. Night-sea colors, keyboard and touch controls, progress saves in the browser.">
+<link href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dcece8;--panel:#fff;--ink:#132f3a;--lamp:#ffbe3d;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e222c;--panel:#18343f;--ink:#e8f4ef;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e222c;--panel:#18343f;--ink:#e8f4ef;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 15px/1.4 Grandstander,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:10px}
+h1{margin:0;font-weight:800;font-size:28px}
+canvas{width:100%;border-radius:14px;display:block;touch-action:none}
+#box{background:var(--panel);border-radius:14px;padding:10px 12px;margin-top:8px;min-height:120px}
+button{touch-action:manipulation;user-select:none;font:inherit;background:var(--lamp);color:#132f3a;border:0;border-radius:10px;padding:9px 12px;margin:4px 4px 0 0;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink)}
+#pad{display:grid;grid-template-columns:repeat(3,62px);gap:4px;justify-content:center;margin-top:8px}
+#pad button{margin:0;height:46px;background:#000;color:#fff;border:1px solid #fff6}
+</style></head><body><main>
+<h1>Lanternwild</h1><div id="stat"></div>
+<canvas id="c" width="480" height="352" aria-label="Game view"></canvas>
+<div id="pad"><i></i><button data-d="0,-1">▲</button><i></i><button data-d="-1,0">◀</button><button data-d="0,1">▼</button><button data-d="1,0">▶</button></div>
+<div id="box" aria-live="polite"></div>
+</main><script>
+const $=id=>document.getElementById(id),g=$('c').getContext('2d');
+const EL=['Ember','Moss','Tide'],COL=['#f0683c','#5fae4e','#3c93d6'];
+const NAMES=['Cindle','Wickit','Scorchel','Pyrrow','Sproot','Mallow','Burrik','Fennow','Ripplet','Nauti','Brinna','Glimfin','Ashowl','Kilnpup','Flarion','Sootle','Thornip','Fernox','Bramblu','Puffcap','Coralli','Driblet','Mistray','Pearlop'];
+const MOODS=[['shy','Hum softly'],['proud','Bow'],['hungry','Share fruit'],['playful','Dance']];
+const HINT={shy:['It hides behind its own tail.','It won’t meet your eyes.'],proud:['It puffs up its chest.','It waits to be noticed.'],hungry:['It sniffs at your bag.','Its belly grumbles.'],playful:['It bounces in circles.','It nudges your boot.']};
+const R=n=>Math.random()*n|0;
+let S=null,map,foe=null,busy,guard;
+function mon(sp,lv,gl){const m={sp,lv,xp:0,gl};m.hp=max(m);return m}
+const el=m=>(m.sp/4|0)%3, stage=m=>m.lv>=18?2:m.lv>=8?1:0;
+const max=m=>30+m.lv*6+(m.gl?15:0), pow=m=>7+m.lv*2+stage(m)*4+(m.gl?3:0);
+const name=m=>(m.gl?'Gleaming ':'')+NAMES[m.sp]+['',' II',' III'][stage(m)];
+function save(){try{localStorage.setItem('lanternwild',JSON.stringify(S))}catch(e){}}
+function load(){try{return JSON.parse(localStorage.getItem('lanternwild'))}catch(e){return null}}
+function build(){let s=S.isle*999+7;const r=()=>(s=(s*16807)%2147483647)/2147483647;
+map=[...Array(11)].map((_,y)=>[...Array(15)].map((_,x)=>{if(!x||!y||x==14||y==10)return'~';if(y==5)return x==7?',':'.';const v=r();return v<.13?'T':v<.5?',':'.'}));
+map[5][1]='H';map[5][13]='W';
+for(let i=0;i<3;i++){const x=2+r()*11|0,y=1+r()*9|0;if(y!=5&&!S.got.includes(S.isle+':'+x+','+y))map[y][x]='C';for(let j=y;j!=5;){j+=j<5?1:-1;if(map[j][x]=='T')map[j][x]='.'}}}
+const K=Math.min(3,Math.max(2,devicePixelRatio||1));$('c').width=480*K;$('c').height=352*K;g.setTransform(K,0,0,K,0,0);g.lineJoin=g.lineCap='round';
+let T=0;const INK='#132f3a';
+function oval(x,y,a,b,fill,line,rot=0){g.beginPath();g.ellipse(x,y,a,b,rot,0,7);g.fillStyle=fill;g.fill();if(line){g.strokeStyle=INK;g.lineWidth=line;g.stroke()}}
+function glow(x,y,r,c){const q=g.createRadialGradient(x,y,0,x,y,r);q.addColorStop(0,c);q.addColorStop(1,'#ffbe3d00');g.fillStyle=q;g.fillRect(x-r,y-r,r*2,r*2)}
+function blob(m,x,y,z){const e=el(m),k=m.sp%4,st=stage(m),r=z*(1+st*.15),c=m.gl?'#ffd95a':COL[e],lt=m.gl?'#fff6c4':['#ffc07a','#c4ec8a','#9ee6f5'][e],w=Math.max(1.5,r*.06),bob=Math.sin(T*2+m.sp)*r*.05;
+oval(x,y+r*.98,r*.9,r*.18,'#0004');g.save();g.translate(x,y+bob);
+if(m.gl)glow(0,0,r*1.8,'#fff3a088');
+for(const d of[-1,1]){if(k==0){g.beginPath();g.moveTo(d*r*.85,-r*.2);g.quadraticCurveTo(d*r*1.05,-r*1.1,d*r*.65,-r*1.5);g.quadraticCurveTo(d*r*.2,-r*1.2,d*r*.2,-r*.7);g.fillStyle=c;g.fill();g.strokeStyle=INK;g.lineWidth=w;g.stroke()}
+else if(k==1){oval(d*r*.45,-r*1.05,r*.24,r*.6,c,w,d*.35);oval(d*r*.47,-r*1.1,r*.1,r*.4,lt,0,d*.35)}
+else if(k==2){oval(d*r*.72,-r*.72,r*.36,r*.36,c,w);oval(d*r*.75,-r*.76,r*.18,r*.18,lt)}
+else oval(d*r*1.02,r*.05,r*.52,r*.24,lt,w,d*(-.5+Math.sin(T*3)*.15))}
+if(m.sp>=12){g.beginPath();g.moveTo(r*.7,r*.5);g.quadraticCurveTo(r*1.6,r*.7,r*1.35,-r*.1+Math.sin(T*3)*r*.1);g.strokeStyle=INK;g.lineWidth=r*.2;g.stroke();g.strokeStyle=c;g.lineWidth=r*.11;g.stroke();oval(r*1.35,-r*.15,r*.2,r*.2,lt,w);
+for(const d of[-1,1])for(let j=0;j<3;j++)oval(d*r*(1.05-j*.08),-r*.2+j*r*.24,r*.42,r*.13,lt,w,d*(-.6+j*.3+Math.sin(T*4)*.08))}
+for(const d of[-1,1])oval(d*r*.45,r*.88,r*.26,r*.16,c,w);
+const q=g.createRadialGradient(-r*.35,-r*.45,r*.1,0,0,r*1.2);q.addColorStop(0,lt);q.addColorStop(.7,c);
+oval(0,0,r,r*(k==2?.86:.96),q,w);
+oval(0,r*.4,r*.55,r*.42,'#ffffff77');if(m.sp>=12){for(const[a,b]of[[-.7,.1],[.72,0],[-.55,.5],[.6,.48]])oval(a*r,b*r,r*.1,r*.1,INK+'55');oval(0,-r*.62,r*.12,r*.17,'#fff',w)}
+for(let i=-st;st&&i<=st;i++)oval(i*r*.3,-r*(1-Math.abs(i)*.08),r*.11,r*.24,'#fff3b0',w,i*.4);
+const blink=(T+m.sp)%4<.14;
+for(const d of[-1,1]){if(blink)oval(d*r*.36,-r*.14,r*.18,r*.035,INK);else{oval(d*r*.36,-r*.16,r*.19,r*.24,INK);oval(d*r*.31,-r*.25,r*.07,r*.08,'#fff');oval(d*r*.41,-r*.07,r*.035,r*.035,'#fff')}oval(d*r*.64,r*.14,r*.14,r*.08,'#ff5c7a88')}
+g.beginPath();g.arc(0,r*.04,r*.13,.2,2.94);g.strokeStyle=INK;g.lineWidth=w;g.stroke();g.restore()}
+function bar(x,y,v,c){g.fillStyle=INK;g.beginPath();g.roundRect(x-2,y-2,144,13,7);g.fill();v=Math.max(0,Math.min(1,v));if(v){g.fillStyle=c;g.beginPath();g.roundRect(x,y,Math.max(9,140*v),9,5);g.fill()}}
+function card(x,y,t){g.fillStyle='#132f3acc';g.beginPath();g.roundRect(x,y,212,58,12);g.fill();g.fillStyle='#fff';g.font='600 13px Grandstander,sans-serif';g.fillText(t,x+12,y+19,190)}
+function draw(){if(!S)return;const hue=(95+S.isle*47)%360,hsl=(h,s,l)=>`hsl(${h} ${s}% ${l}%)`;
+if(foe){const q=g.createLinearGradient(0,0,0,352);q.addColorStop(0,'#1d2b64');q.addColorStop(.45,'#c96b8e');q.addColorStop(.46,hsl(hue,38,42));q.addColorStop(1,hsl(hue,42,20));g.fillStyle=q;g.fillRect(0,0,480,352);
+glow(240,150,110,'#ffd58acc');
+for(let i=0;i<4;i++)oval(i*150+20,165,110,35+i%2*18,hsl(hue,35,28));
+for(let i=0;i<14;i++)oval((i*97+T*6)%480,70+(i*53)%190+Math.sin(T+i)*8,1.8,1.8,'#fff3a0');
+oval(350,165,100,27,hsl(hue,40,56),2);oval(130,298,115,30,hsl(hue,40,56),2);
+const me=S.team[S.a];blob(foe,350,120,45);blob(me,130,245,50);
+card(12,12,`${name(foe)}  Lv ${foe.lv}  ${EL[el(foe)]}`);bar(24,40,foe.hp/(foe.full||max(foe)),'#ff6b6b');if(!foe.boss)bar(24,55,foe.trust/100,'#ffbe3d');
+card(256,282,`${name(me)}  Lv ${me.lv}`);bar(268,313,me.hp/max(me),'#6ee787');return}
+g.fillStyle='#1f5f86';g.fillRect(0,0,480,352);
+g.strokeStyle='#8fd8e855';g.lineWidth=2;for(let i=0;i<60;i++){const x=(i*83+T*8)%490-5,y=i%2?8+(i*7)%18:326+(i*11)%20;g.beginPath();g.arc(i%4<2?x:(i%4==2?14:466),i%4<2?y:(i*67)%352,6,.4,2.7);g.stroke()}
+for(const[pad,c]of[[7,'#e9fbff99'],[3,'#f2d79b'],[-3,hsl(hue,42,52)]]){g.fillStyle=c;g.beginPath();g.roundRect(32-pad,32-pad,416+pad*2,288+pad*2,24);g.fill()}
+for(let y=1;y<10;y++)for(let x=1;x<14;x++){const X=x*32,Y=y*32,n=(x*37+y*91)%23;
+oval(X+8+n,Y+6+n%17,13,7,n%2?'#ffffff10':'#00000010');
+if(n<3){oval(X+22,Y+9,2.5,2.5,'#fff4d6');oval(X+9,Y+23,2,2,'#ffb3c6')}
+if(y==5)oval(X+16,Y+17,19,9,'#f2d79b99')}
+for(let y=1;y<10;y++)for(let x=1;x<14;x++){const t=map[y][x],X=x*32+16,Y=y*32+16,sw=Math.sin(T*2+x+y)*2;
+if(t==',')for(let i=0;i<7;i++){const a=X-13+i*4.3,b=Y+13-(i%2)*7;g.strokeStyle=hsl(hue,48,i%2?30:66);g.lineWidth=2.5;g.beginPath();g.moveTo(a,b);g.quadraticCurveTo(a,b-9,a+sw+(i%3-1)*4,b-15);g.stroke()}
+if(t=='T'){oval(X,Y+13,13,4,'#0004');g.fillStyle='#7a4b32';g.fillRect(X-3,Y,6,13);for(const[a,b,r,l]of[[-7,-2,10,26],[7,-2,10,29],[0,-11,12,34]])oval(X+a+sw*.4,Y+b,r,r,hsl(hue,44,l),1.5);oval(X-4+sw*.4,Y-15,4,3,'#ffffff33')}
+if(t=='C'){glow(X,Y,22,'#ffe08a88');g.fillStyle='#a5652f';g.strokeStyle=INK;g.lineWidth=2;g.beginPath();g.roundRect(X-11,Y-7,22,18,[9,9,3,3]);g.fill();g.stroke();g.fillStyle='#ffd25a';g.fillRect(X-11,Y,22,3);g.fillRect(X-3,Y-1,6,7)}
+if(t=='H'){glow(X,Y,38,'#ffb04d77');g.beginPath();g.moveTo(X-16,Y+13);g.quadraticCurveTo(X-5,Y-4,X,Y-17);g.quadraticCurveTo(X+5,Y-4,X+16,Y+13);g.closePath();g.fillStyle='#ff8a5c';g.fill();g.strokeStyle=INK;g.lineWidth=2;g.stroke();oval(X,Y+7,5,7,'#ffe08a')}
+if(t=='W'){glow(X,Y,34,S.won?'#ffffffcc':'#c58bffaa');g.fillStyle=S.won?'#e9fbff':'#5b2a86';g.strokeStyle=INK;g.lineWidth=2;g.beginPath();g.roundRect(X-12,Y-18,24,31,[12,12,2,2]);g.fill();g.stroke();oval(X,Y-2,4+Math.sin(T*3),8,'#ffffff88')}}
+const X=S.x*32+16,Y=S.y*32+16,b=Math.sin(T*3);glow(X+10,Y+4,48,'#ffd36a66');oval(X,Y+13,10,4,'#0005');
+g.beginPath();g.moveTo(X-11,Y+12);g.quadraticCurveTo(X,Y-18+b,X+11,Y+12);g.closePath();g.fillStyle='#d94f70';g.fill();g.strokeStyle=INK;g.lineWidth=1.8;g.stroke();
+oval(X,Y-7+b,8,8,'#f6cfa6',1.8);oval(X,Y-12+b,10,6,'#253b6e',1.8);oval(X-3,Y-6+b,1.2,1.8,INK);oval(X+3,Y-6+b,1.2,1.8,INK);oval(X+12,Y+4,4,5,'#ffe27a',1.5)}
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+(function tick(t){if(!still){T=t/1000;draw()}requestAnimationFrame(tick)})(0);
+function ui(msg,btns=[]){const b=$('box');b.textContent=msg;const d=document.createElement('div');b.append(d);
+for(const[t,f]of btns){const e=document.createElement('button');e.textContent=t;e.onclick=f;d.append(e)}
+$('pad').style.display=foe||busy?'none':'grid';
+$('stat').textContent=S?`Isle ${S.isle} · ${S.coin} coins · ${S.fruit} fruit · ${S.seen.length}/24 befriended`:'';
+if(S){draw();save()}}
+const home=(m='Walk through tall grass to meet creatures. The tent heals. To pass the isle, beat the warden at the purple gate. Befriending alone doesn’t open it.')=>{foe=null;busy=false;ui(m,[['Team',team],['Buy 3 fruit (20 coins)',()=>{if(S.coin<20)return home('You need 20 coins.');S.coin-=20;S.fruit+=3;home('You bought 3 fruit.')}],['New game',()=>ui('Erase all progress?',[['Erase and restart',start],['Keep playing',()=>home()]])]])};
+function team(){busy=true;ui('Pick who leads. III forms arrive at level 18.',[...S.team.map((m,i)=>[`${i==S.a?'★ ':''}${name(m)} Lv${m.lv} ${m.hp}/${max(m)}`,()=>{if(m.hp>0)S.a=i;team()}]),['Done',()=>home()]])}
+function step(dx,dy){if(foe||busy||!S)return;const x=S.x+dx,y=S.y+dy,t=map[y][x];if(t=='~'||t=='T')return;
+if(t=='W'){if(S.won){S.isle++;S.won=false;S.x=2;S.y=5;build();return home(`You sail to isle ${S.isle}. The creatures here are stronger.`)}
+busy=true;return ui(`The warden of isle ${S.isle} blocks the gate. Beat the warden to open it, then step into the white gate. Losing sends you back to camp.`,[['Challenge',()=>{const l=Math.round((3+S.isle*3)*(1-Math.min(7,S.tries||0)*.1));fight(mon(R(24),l,false),true)}],['Not yet',()=>home()]])}
+S.x=x;S.y=y;
+if(t=='H'){S.team.forEach(m=>m.hp=max(m));return home('You rest by the fire. Your team is fully healed.')}
+if(t=='C'){map[y][x]='.';S.got.push(S.isle+':'+x+','+y);const c=15+R(20)+S.isle*3;S.coin+=c;S.fruit+=2;return home(`A chest! ${c} coins and 2 fruit.`)}
+if(t==','&&Math.random()<.16){const l=Math.max(2,S.isle*3-2+R(4));return fight(mon(R(24),l,Math.random()<.03))}
+home()}
+function fight(m,boss){foe=m;foe.boss=boss;foe.trust=0;foe.mood=R(4);foe.left=boss?Math.min(2,S.isle>>1):0;if(boss){foe.hp=max(m)*(S.isle>1?1.5:1.2)|0;foe.full=foe.hp}turn(boss?`The warden sends out ${name(m)}!`:`A wild ${name(m)} appears.`)}
+function turn(msg){const h=HINT[MOODS[foe.mood][0]];
+const b=[['Strike',()=>hit(1)],['Heavy blow (may miss)',()=>hit(1.8)],['Guard',()=>{guard=true;enemy('You brace.')}]];
+if(!foe.boss){MOODS.forEach((q,i)=>b.push([q[1],()=>woo(i)]));b.push(['Run',()=>home('You slipped away.')])}
+S.team.forEach((m,i)=>{if(i!=S.a&&m.hp>0)b.push(['Swap to '+name(m),()=>{S.a=i;enemy('You swapped.')}])});
+ui(msg+(foe.boss?'':' '+h[R(2)]),b)}
+function mult(a,d){const x=(el(d)-el(a)+3)%3;return x==1?1.5:x==2?.7:1}
+function hit(k){const me=S.team[S.a];if(k>1&&Math.random()<.35)return enemy('Your blow missed.');
+const k2=mult(me,foe),d=pow(me)*k*k2*(.85+Math.random()*.3)|0;foe.hp-=d;
+if(foe.hp<=0){if(foe.left){const n=mon(R(24),foe.lv,false);n.boss=true;n.left=foe.left-1;n.trust=0;n.mood=0;n.hp=n.full=max(n)*1.3|0;foe=n;return turn(`The warden sends out ${name(n)}!`)}return win(false)}enemy(`${d} damage.${k2>1?' Strong element!':k2<1?' Weak element.':''}`)}
+function woo(i){if(i==2){if(!S.fruit)return turn('You have no fruit.');S.fruit--}
+if(i==foe.mood){foe.trust+=40+(foe.hp<max(foe)/2?15:0);if(foe.trust>=100)return win(true);foe.mood=R(4);return turn('It likes that! Its mood shifts.')}
+foe.trust=Math.max(0,foe.trust-10);enemy('That wasn’t what it wanted.')}
+function enemy(msg){const me=S.team[S.a];
+if(!foe.charge&&Math.random()<.22){foe.charge=true;guard=false;return turn(msg+` ${name(foe)} is gathering power! Guard now.`)}
+let d=pow(foe)*mult(foe,me)*(1+Math.random()*.4)*(foe.charge?2.2:1)*(guard?.3:1)|0;foe.charge=guard=false;me.hp=Math.max(0,me.hp-d);
+msg+=` ${name(foe)} hits for ${d}.`;
+if(!me.hp){const n=S.team.findIndex(m=>m.hp>0);if(n<0){S.team.forEach(m=>m.hp=max(m));S.x=2;S.y=5;S.coin=S.coin*.8|0;const hard=foe.boss;if(hard)S.tries=(S.tries||0)+1;return home(hard?'Your team tired out. The warden is worn too, and will be weaker next time.':'Your team tired out. You wake at camp with a few coins lost.')}S.a=n;msg+=` ${name(S.team[n])} steps in.`}
+turn(msg)}
+function win(friend){const f=foe,xp=12+f.lv*5*(f.boss?3:1);let msg=friend?`${name(f)} joins you!`:`${name(f)} is worn out.`;
+S.team.forEach((m,i)=>{m.xp+=i==S.a?xp:xp/2|0;while(m.xp>=m.lv*14&&m.lv<60){m.xp-=m.lv*14;m.lv++;m.hp=Math.min(max(m),m.hp+12);if(m.lv==8||m.lv==18)msg+=` ${NAMES[m.sp]} evolved!`}});
+const c=4+f.lv*(f.boss?12:1);S.coin+=c;msg+=` +${c} coins.`;
+if(friend){if(!S.seen.includes(f.sp))S.seen.push(f.sp);const n=mon(f.sp,f.lv,f.gl);
+if(S.team.length<4)S.team.push(n);else{const w=S.team.reduce((a,m,i)=>i!=S.a&&m.lv<S.team[a].lv?i:a,S.a==0?1:0);if(n.lv>S.team[w].lv||n.gl){msg+=` ${name(S.team[w])} heads home to make room.`;S.team[w]=n}else msg+=' Your team is full, so it waves and wanders off.'}}
+if(f.boss){S.tries=0;S.won=true;msg+=' Warden beaten! Step into the white gate to sail on.';if(S.isle==8)msg+=' You have crossed all eight great isles. The endless Deep awaits.'}
+home(msg)}
+function start(){busy=true;ui('Choose your first companion.',[0,4,8].map(sp=>[`${NAMES[sp]} (${EL[sp/4]})`,()=>{S={isle:1,x:2,y:5,coin:30,fruit:6,team:[mon(sp,5,false)],a:0,seen:[sp],got:[],won:false};build();home()}]))}
+addEventListener('keydown',e=>{const d={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0]}[e.key];if(d){e.preventDefault();step(...d)}});
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>step(...b.dataset.d.split(',').map(Number)));
+S=load();if(S){build();home('Welcome back, keeper.')}else{busy=true;start()}
+</script></body></html>
