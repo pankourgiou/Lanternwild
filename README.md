@@ -1,2 +1,2 @@
  download the .html and double clich it and 
- enjoy playing/ecperimentiing with this fuuny game.
+ enjoy playing/experimentiing with this fuuny game lrsbuage!
